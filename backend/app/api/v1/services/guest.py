@@ -126,6 +126,8 @@ async def invite_guest(
         )
 
     event = await _get_event(db, event_id)
+    if event.status == EventStatus.cancelled:
+        raise HTTPException(400, "This event has been cancelled.")
 
     # check capacity and determine RSVP status
     confirmed_count = await _get_confirmed_count(db, event_id)
@@ -247,6 +249,8 @@ async def respond_to_rsvp(db: AsyncSession, data: RSVPResponse) -> Guest:
         )
 
     event = await _get_event(db, guest.event_id)
+    if event.status == EventStatus.cancelled:
+        raise HTTPException(400, "This event has been cancelled.")
 
     if data.status == RSVPStatus.confirmed:
         # check capacity if not already waitlisted

@@ -1,4 +1,4 @@
-from fastapi import APIRouter, Body, Depends, HTTPException, Query, status
+from fastapi import APIRouter,BackgroundTasks, Body, Depends, HTTPException, Query, status
 from fastapi import UploadFile, File
 import os
 import uuid as uuid_lib
@@ -11,6 +11,8 @@ from app.api.v1.schemas.event import (
     WizardStep3,
     WizardStep4,
     EventCreate,
+    EventUpdate,
+    CancelEventRequest,
     EventResponse,
     EventStatsResponse,
     EventListResponse,
@@ -30,6 +32,9 @@ from app.api.v1.services.events import (
     publish_event,
     save_draft,
     create_event,
+    update_event,
+    cancel_event,
+    delete_event,
     get_organizer_events,
     update_event_status,
     get_event_stats,
@@ -147,11 +152,12 @@ async def upload_cover_image(
 @event_router.patch("/wizard/{event_id}/draft", response_model=EventResponse)
 async def draft(
     event_id: str,
-    payload: dict = Body(...),
+    payload: EventUpdate,
     db: AsyncSession = Depends(get_db),
     current_user: User = Depends(require_organizer),
 ):
-    return await save_draft(db, event_id, current_user.id, payload)
+    return await update_event(db, event_id, current_user.id, payload)
+
 
 
 @event_router.post("/wizard/{event_id}/publish", response_model=EventResponse)
@@ -206,6 +212,33 @@ async def event_detail(
 ):
     """Full event details including guest summary and computed stats."""
     return await get_event_detail(db, event_id, current_user.id)
+
+@event_router.patch("/{event_id}", response_model=EventResponse)
+async def edit_event(
+    event_id: str,
+    payload: EventUpdate,
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(require_organizer),
+):
+    return await update_event(db, event_id, current_user.id, payload)
+
+@event_router.post("/{event_id}/cancel", response_model=EventResponse)
+async def cancel(
+    event_id: str,
+    background_tasks: BackgroundTasks,
+    payload: Optional[CancelEventRequest] = None,
+    db: AsyncSession = Depends(require_organizer),
+):
+    reason = payload.reason if payload else None
+    return await cancel_event(db, event_id, current_user.id, reason, background_tasks)
+
+@event_router.delete("/{event_id}")
+async def remove_event(
+    event_id: str,
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(require_organizer),
+):
+    return await delete_event(db, event_id, current_user.id)
 
 @event_router.patch("/{event_id}/status", response_model=EventResponse)
 async def update_status(

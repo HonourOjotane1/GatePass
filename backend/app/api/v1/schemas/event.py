@@ -198,18 +198,22 @@ class EventUpdate(BaseModel):
     address: Optional[str] = None
     is_virtual: Optional[bool] = None
     virtual_link: Optional[str] = None
-    location: Optional[str] = None
+    # location: Optional[str] = None
     start_time: Optional[time] = None
     end_time: Optional[time] = None
     start_date: Optional[date] = None
     end_date: Optional[date] = None
     access_type: Optional[AccessType] = None
     ticket_name: Optional[str] = None
-    total_tickets: Optional[int] = None
-    ticket_price: Optional[float] = None
+    ticket_description: Optional[str] = None   
+    total_tickets: Optional[int] = Field(default=None, ge=0)
+    ticket_price: Optional[float] = Field(default=None, ge=0)
     is_free: Optional[bool] = None
-    visibility: Optional[EventVisibility] = None
-    status: Optional[EventStatus] = None
+    # visibility: Optional[EventVisibility] = None
+    # status: Optional[EventStatus] = None
+
+class CancelEventRequest(BaseModel):
+    reason: Optional[str] = Field(default=None, max_length=500)
 
 
 class EventResponse(BaseModel):

@@ -7,12 +7,21 @@ from app.api.v1.schemas.event import (
     EventCreate, EventUpdate, CoHostInvite, EventVisibility, AccessType
 )
 import re
+import asyncio
+import logging
+from typing import Optional
+
 from datetime import datetime
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.future import select
-from sqlalchemy import func, and_
-from fastapi import HTTPException, status
+from sqlalchemy import func, and_, delete
+from fastapi import HTTPException, status, BackgroundTasks
 from sqlalchemy.orm import selectinload
+from app.utils.emails import send_event_cancelled_email
+
+logger = logging.getLogger(__name__)
+
+NON_NULLABLE = {"event_name", "access_type", "is_virtual", "ticket_price", "total_tickets", "is_free"}
 
 
 # ── Slug generation ────────────────────────────────────────────────────
@@ -141,45 +150,17 @@ async def wizard_step4(db: AsyncSession, event_id: str, organizer_id: str, data:
 # ── Publishing ─────────────────────────────────────────────────────────
 
 async def publish_event(db: AsyncSession, event_id: str, organizer_id: str) -> Event:
-    """Final validation and publish."""
+    """ensure event not saved as draft is not published)."""
     event = await _get_own_event(db, event_id, organizer_id)
 
-    errors = []
-    if not event.event_name:
-        errors.append("event name is required.")
-    if not event.location:
-        errors.append("location is required.")
-    if not event.start_date or not event.start_time:
-        errors.append("start_date and start_time are required.")
-    if not event.end_date or not event.end_time:
-        errors.append("end_date and end_time are required.")
-    if (
-        event.start_date 
-        and event.end_date 
-        and event.start_time 
-        and event.end_time 
-        and event.start_date == event.end_date 
-        and event.start_time >= event.end_time
-    ):
-        errors.append("For same-day events, start_time must be before end_time.")
-    if not event.is_virtual and not event.address:
-        errors.append("address is required for non-virtual events.")
-    if event.access_type == AccessType.ticketed:
-        if event.total_tickets <= 0:
-            errors.append("total_tickets must be greater than 0 for ticketed events.")
-            if not event.is_free and event.ticket_price <= 0:
-                errors.append("ticket_price must be greater than 0 for paid events.")
-    # if event.total_tickets <= 0:
-    #     errors.append("total_tickets must be greater than 0.")
-    # if not event.is_free and event.ticket_price <= 0:
-    #     errors.append("ticket_price must be greater than 0 for paid events.")
-    if event.wizard_step < 4:
-        errors.append(f"Wizard incomplete — on step {event.wizard_step}. Complete all 4 steps first.")
+    if event.status != EventStatus.draft:
+        raise HTTPException(status_code=400, detail="Only draft events can be published.")
 
+    errors = publish_errors(event)
     if errors:
         raise HTTPException(
-            status_code=status.HTTP_400_BAD_REQUEST,
-            detail={"message": "Event cannot be published.", "errors": errors}
+            status_code=status.HTTP_400_BAD_REQUEST, 
+            detail={"message": "Event cannot be published", "errors": errors},
         )
 
     event.status = EventStatus.published
@@ -188,6 +169,31 @@ async def publish_event(db: AsyncSession, event_id: str, organizer_id: str) -> E
     await db.refresh(event)
     return event
 
+async def _check_published_edit_rules(db: AsyncSession, event: Event, updates: dict):
+    if "access_type" in updates and updates["access_type"] != event.access_type:
+        raise HTTPException(400, "Access type can't be changed after publishing.")
+
+    if event.tickets_sold > 0:
+        for f in ("ticket_price", "is_free"):
+            if f in updates and updates[f] != getattr(event, f):
+                raise HTTPException(400, "Pricing can't be changed after tickets have been sold.")
+
+    if "total_tickets" in updates and updates["total_tickets"] > 0:
+        new_total = updates["total_tickets"]
+        if new_total < event.tickets_sold:
+            raise HTTPException(400, f"Capacity can't be lower than tickets already sold ({event.tickets_sold}).")
+        held = (await db.execute(
+            select(func.count()).where(
+                Guest.event_id == event.id,
+                Guest.rsvp_status.in_([RSVPStatus.confirmed, RSVPStatus.checked_in]),
+            )
+        )).scalar() or 0
+        if new_total < held:
+            raise HTTPException(400, f"Capacity can't be lower than confirmed guests ({held}).")
+
+    new_start = updates.get("start_date")
+    if new_start and new_start != event.start_date and new_start < datetime.utcnow().date():
+        raise HTTPException(400, "A published event can't be moved to a past date.")
 
 # ── Draft saving ───────────────────────────────────────────────────────
 
@@ -381,6 +387,57 @@ async def get_event_detail(
 
 
 # ── Status transitions ─────────────────────────────────────────────────
+async def update_event(db: AsyncSession, event_id: str, organizer_id: str, data: EventUpdate) -> Event:
+    event = await _get_own_event(db, event_id, organizer_id)
+
+    if event.status not in (EventStatus.draft, EventStatus.published):
+        raise HTTPException(400, f"A {event.status.value} event can't be edited.")
+
+    updates = data.model_dump(exclude_unset=True)
+    if not updates:
+        raise HTTPException(400, "No fields to update.")
+
+    for f in NON_NULLABLE:
+        if f in updates and updates[f] is None:
+            raise HTTPException(400, f"{f} cannot be empty.")
+    if "event_name" in updates:
+        updates["event_name"] = updates["event_name"].strip()
+        if not updates["event_name"]:
+            raise HTTPException(400, "event_name cannot be empty.")
+
+    if event.status == EventStatus.published:
+        await _check_published_edit_rules(db, event, updates)
+
+    for field, value in updates.items():
+        setattr(event, field, value)
+
+    if "address" in updates:
+        event.location = event.address
+    if "access_type" in updates:
+        event.visibility = (
+            EventVisibility.invite_only if event.access_type == AccessType.invite_only
+            else EventVisibility.public
+        )
+    if not event.is_virtual:
+        event.virtual_link = None
+    if event.is_free:
+        event.ticket_price = 0.0
+
+    # a published event must still be publishable after the edit
+    if event.status == EventStatus.published:
+        errors = _publish_errors(event)
+        if errors:
+            await db.rollback()
+            raise HTTPException(
+                status_code=400,
+                detail={"message": "This edit would leave the event invalid.", "errors": errors},
+            )
+
+    event.updated_at = datetime.utcnow()
+    await db.commit()
+    await db.refresh(event)
+    return event
+
 
 async def update_event_status(
     db: AsyncSession,
@@ -389,26 +446,76 @@ async def update_event_status(
     new_status: EventStatus
 ) -> Event:
     event = await _get_own_event(db, event_id, organizer_id)
+    if new_status == EventStatus.published:
+        raise HTTPException(400, "Use the publish endpoint to publish an event.")
+    if new_status == EventStatus.cancelled:
+        raise HTTPException(400, " Use the cancel endpoint to cancel an event.")
 
     allowed_transitions = {
-        EventStatus.draft:      [EventStatus.published, EventStatus.cancelled],
-        EventStatus.published:  [EventStatus.ongoing, EventStatus.cancelled],
-        EventStatus.ongoing:    [EventStatus.completed, EventStatus.cancelled],
-        EventStatus.completed:  [],
-        EventStatus.cancelled:  []
+        EventStatus.published: [EventStatus.ongoing],
+        EventStatus.ongoing:   [EventStatus.completed],
     }
+    if new_status not in allowed_transitions.get(event.status,[]):
+        raise HTTPException(400, f"Cannot transition from {event.status.value} to {new_status.value}.")
 
-    if new_status not in allowed_transitions[event.status]:
-        raise HTTPException(
-            status_code=status.HTTP_400_BAD_REQUEST,
-            detail=f"Cannot transition from {event.status} to {new_status}."
+        event.status = new_status
+        event.updated_at = datetime.utcnow()
+        await db.commit()
+        await db.refresh(event)
+        return event
+    
+
+
+def _notify_cancellation(recipients: list[tuple[str, str]], event_name: str, reason: Optional[str]):
+    for email, name in recipients:
+        try:
+            send_event_cancelled_email(email, name, event_name, reason)
+        except Exception:
+            logger.exception("Cancellation email failed")
+
+
+async def cancel_event(
+    db: AsyncSession, event_id: str, organizer_id: str,
+    reason: Optional[str], background_tasks: BackgroundTasks,
+) -> Event:
+    event = await _get_own_event(db, event_id, organizer_id)
+
+    if event.status == EventStatus.draft:
+        raise HTTPException(400, "A draft can't be cancelled. Delete it instead.")
+    if event.status in (EventStatus.completed, EventStatus.cancelled):
+        raise HTTPException(400, f"A {event.status.value} event can't be cancelled.")
+
+    result = await db.execute(
+        select(Guest).where(
+            Guest.event_id == event.id,
+            Guest.rsvp_status.in_([RSVPStatus.pending, RSVPStatus.confirmed, RSVPStatus.waitlisted]),
         )
+    )
+    recipients = [
+        (g.email, f"{g.first_name or ''} {g.last_name or ''}".strip())
+        for g in result.scalars().all() if g.email
+    ]
 
-    event.status = new_status
+    event.status = EventStatus.cancelled
     event.updated_at = datetime.utcnow()
     await db.commit()
     await db.refresh(event)
+
+    if recipients:
+        background_tasks.add_task(_notify_cancellation, recipients, event.event_name, reason)
     return event
+
+
+async def delete_event(db: AsyncSession, event_id: str, organizer_id: str) -> dict:
+    event = await _get_own_event(db, event_id, organizer_id)
+
+    if event.status != EventStatus.draft:
+        raise HTTPException(409, "Only draft events can be deleted. Cancel a published event instead.")
+
+    await db.execute(delete(Guest).where(Guest.event_id == event.id))
+    await db.delete(event)  # co-hosts go with it via the ORM cascade
+    await db.commit()
+    return {"message": "Event deleted."}
 
 
 # ── Stats ──────────────────────────────────────────────────────────────
@@ -607,7 +714,36 @@ async def get_event_by_slug(db: AsyncSession, slug: str) -> Event:
         raise HTTPException(status_code=403, detail="This event is private.")
     return event
 
-
+# - Shared validation helper ------
+def publish_errors(event: Event) -> list[str]:
+    errors = []
+    if not event.event_name:
+        errors.append("event name is required.")
+    if not event.start_date or not event.start_time:
+        errors.append("start_date and start_time are required.")
+    if not event.end_date or not event.end_time:
+        errors.append("end_date and end_time are required.")
+    if event.start_date and event.end_date and event.end_date < event.start_date:
+        errors.append("end_date cannot be before start_date.")
+    if (
+        event.start_date and event.end_date and event.start_time and event.end_time
+        and event.start_date == event.end_date
+        and event.start_time == event.end_time
+    ):
+        errors.append("For same-day events, start_time must be before end_time.")
+    if not is_virtual and not event.address:
+        errors.append("address is required for non-virtual events.")
+    if event.access_type == AccessType.ticketed:
+        if not event.ticket_name:
+            errors.append("ticket_name is required for ticketed events.")
+        if event.total_tickets <= 0:
+            errors.append("total_tickets must be greater that 0 for ticketed events.")
+        if not event.is_free and event.ticket_price <= 0:
+            errors.append("ticket_price must be greater than 0 for paid events")
+    if event.wizard_step < 4:
+        errors.append(f"Wizard incomplete: on step {event.wizard_step}. Complete all 4 steps first.")
+    return errors
+    
 
 
 

@@ -98,3 +98,11 @@ def send_waitlist_promotion_email(email: str, guest_name: str, event_name: str, 
         subject=f"A spot opened up — {event_name}",
         body=f"Hi {guest_name or 'there'},\n\nGreat news! A spot has opened up for {event_name}.\n\nConfirm your attendance here:\n{rsvp_link}\n\nThis offer expires in 24 hours.\n\nThe GatePass Team"
     )
+
+def send_event_cancelled_email(email: str, guest_name: str, event_name: str, reason: str = None):
+    reason_line = f"\n\nReason from the organizer: {reason}" if reason else ""
+    _send_email(
+        to=email,
+        subject=f"Cancelled: {event_name}",
+        body=f"Hi {guest_name or 'there'},\n\nWe're sorry to let you know that {event_name} has been cancelled.{reason_line}\n\nThe GatePass Team",
+    )
