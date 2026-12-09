@@ -133,8 +133,8 @@ async def wizard_step4(db: AsyncSession, event_id: str, organizer_id: str, data:
     if event.access_type == AccessType.ticketed:
         if not data.ticket_name:
             raise HTTPException(status_code=400, detail="ticket_name is required for ticketed events.")
-    if not data.is_free and data.ticket_price <= 0:
-        raise HTTPException(status_code=400, detail="ticket_price must be greater than 0 for paid events.")
+        if not data.is_free and data.ticket_price <= 0:
+            raise HTTPException(status_code=400, detail="ticket_price must be greater than 0 for paid events.")
     event.ticket_name = data.ticket_name
     event.ticket_price = 0.0 if data.is_free else data.ticket_price
     event.total_tickets = data.total_tickets
@@ -425,7 +425,7 @@ async def update_event(db: AsyncSession, event_id: str, organizer_id: str, data:
 
     # a published event must still be publishable after the edit
     if event.status == EventStatus.published:
-        errors = _publish_errors(event)
+        errors = publish_errors(event)
         if errors:
             await db.rollback()
             raise HTTPException(
@@ -449,7 +449,7 @@ async def update_event_status(
     if new_status == EventStatus.published:
         raise HTTPException(400, "Use the publish endpoint to publish an event.")
     if new_status == EventStatus.cancelled:
-        raise HTTPException(400, " Use the cancel endpoint to cancel an event.")
+        raise HTTPException(400, "Use the cancel endpoint to cancel an event.")
 
     allowed_transitions = {
         EventStatus.published: [EventStatus.ongoing],
@@ -458,11 +458,11 @@ async def update_event_status(
     if new_status not in allowed_transitions.get(event.status,[]):
         raise HTTPException(400, f"Cannot transition from {event.status.value} to {new_status.value}.")
 
-        event.status = new_status
-        event.updated_at = datetime.utcnow()
-        await db.commit()
-        await db.refresh(event)
-        return event
+    event.status = new_status
+    event.updated_at = datetime.utcnow()
+    await db.commit()
+    await db.refresh(event)
+    return event
     
 
 
@@ -728,10 +728,10 @@ def publish_errors(event: Event) -> list[str]:
     if (
         event.start_date and event.end_date and event.start_time and event.end_time
         and event.start_date == event.end_date
-        and event.start_time == event.end_time
+        and event.start_time >= event.end_time
     ):
         errors.append("For same-day events, start_time must be before end_time.")
-    if not is_virtual and not event.address:
+    if not event.is_virtual and not event.address:
         errors.append("address is required for non-virtual events.")
     if event.access_type == AccessType.ticketed:
         if not event.ticket_name:
