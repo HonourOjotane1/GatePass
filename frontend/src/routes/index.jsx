@@ -23,6 +23,7 @@ import Signup from "../pages/auth/Signup";
 import Home from "../pages/Home";
 import EventDetails from "../pages/EventDetails";
 import AddGuest from "../pages/AddGuest";
+import RsvpPage from "../pages/RsvpPage";
 
 // Global wrapper to enforce scroll to top on route changes and reloads
 function RootLayout() {
@@ -73,6 +74,10 @@ export const router = createBrowserRouter([
       {
         path: "/verification-success",
         element: <VerificationSuccess />,
+      },
+      {
+        path: "/rsvp/:token",
+        element: <RsvpPage />,
       },
 
       {
