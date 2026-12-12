@@ -76,7 +76,7 @@ export const router = createBrowserRouter([
         element: <VerificationSuccess />,
       },
       {
-        path: "/rsvp/:token",
+        path: "/rsvp",
         element: <RsvpPage />,
       },
 
