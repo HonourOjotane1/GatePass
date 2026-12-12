@@ -1,10 +1,16 @@
 import { useState } from "react";
-import { useParams } from "react-router-dom";
-import { CheckCircle2, XCircle, Loader2, TicketCheck } from "lucide-react";
+import { useParams, useSearchParams } from "react-router-dom";
+import { CheckCircle2, XCircle, Loader2, Sparkles } from "lucide-react";
 import api from "../utils/api";
 
 const RsvpPage = () => {
-  const { token } = useParams();
+  const { token: pathToken } = useParams();
+  const [searchParams] = useSearchParams();
+
+  const token =
+    searchParams.get("token") ||
+    pathToken ||
+    "";
 
   const [selectedChoice, setSelectedChoice] = useState(null); // "accepted" | "declined"
   const [isSubmitting, setIsSubmitting] = useState(false);
@@ -54,7 +60,7 @@ const RsvpPage = () => {
       <div className="w-full max-w-md bg-white rounded-3xl border border-slate-100 shadow-sm p-8 sm:p-10 text-center">
         <div className="flex items-center justify-center gap-2 mb-6">
           <div className="w-10 h-10 rounded-2xl bg-[#6B4EFF]/10 text-[#6B4EFF] flex items-center justify-center">
-            <TicketCheck size={20} />
+            <Sparkles size={20} />
           </div>
           <span className="text-sm font-bold uppercase tracking-wider text-[#6B4EFF]">
             Event Invitation
@@ -101,8 +107,7 @@ const RsvpPage = () => {
               Do you accept this invitation?
             </h1>
             <p className="text-sm text-slate-400 mb-8">
-              Select whether you would like to accept or decline the event
-              invite.
+              Select whether you would like to accept or decline the event invite.
             </p>
 
             {errorMsg && (
