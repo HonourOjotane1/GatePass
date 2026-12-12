@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { useParams, useSearchParams } from "react-router-dom";
-import { CheckCircle2, XCircle, Loader2, Sparkles } from "lucide-react";
+import { CheckCircle2, XCircle, Loader2, Sparkles, TicketCheck } from "lucide-react";
 import api from "../utils/api";
 
 const RsvpPage = () => {
@@ -60,7 +60,7 @@ const RsvpPage = () => {
       <div className="w-full max-w-md bg-white rounded-3xl border border-slate-100 shadow-sm p-8 sm:p-10 text-center">
         <div className="flex items-center justify-center gap-2 mb-6">
           <div className="w-10 h-10 rounded-2xl bg-[#6B4EFF]/10 text-[#6B4EFF] flex items-center justify-center">
-            <Sparkles size={20} />
+            <TicketCheck size={20} />
           </div>
           <span className="text-sm font-bold uppercase tracking-wider text-[#6B4EFF]">
             Event Invitation
@@ -77,7 +77,7 @@ const RsvpPage = () => {
               ) : (
                 <div className="w-20 h-20 rounded-full bg-red-50 text-red-500 flex items-center justify-center">
                   <XCircle size={44} />
-                </div>
+          </div>
               )}
             </div>
 
