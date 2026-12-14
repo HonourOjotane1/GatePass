@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { useParams, useSearchParams } from "react-router-dom";
-import { CheckCircle2, XCircle, Loader2, Sparkles, TicketCheck } from "lucide-react";
+import { CheckCircle2, XCircle, Loader2, TicketCheck } from "lucide-react";
 import api from "../utils/api";
 
 const RsvpPage = () => {
@@ -9,10 +9,12 @@ const RsvpPage = () => {
 
   const token =
     searchParams.get("token") ||
+    searchParams.get("rsvp_token") ||
+    searchParams.get("invite_token") ||
     pathToken ||
     "";
 
-  const [selectedChoice, setSelectedChoice] = useState(null); // "accepted" | "declined"
+  const [selectedChoice, setSelectedChoice] = useState(null); // "confirmed" | "declined"
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [errorMsg, setErrorMsg] = useState("");
   const [rsvpResult, setRsvpResult] = useState(null);
@@ -50,7 +52,7 @@ const RsvpPage = () => {
   };
 
   const finalStatus = rsvpResult?.rsvp_status || selectedChoice;
-  const isAccepted = finalStatus === "accepted" || finalStatus === "confirmed";
+  const isConfirmed = finalStatus === "confirmed" || finalStatus === "checked_in";
   const guestName =
     [rsvpResult?.first_name, rsvpResult?.last_name].filter(Boolean).join(" ") ||
     rsvpResult?.email;
@@ -70,22 +72,22 @@ const RsvpPage = () => {
         {rsvpResult ? (
           <div className="animate-in fade-in duration-300">
             <div className="flex justify-center mb-5">
-              {isAccepted ? (
+              {isConfirmed ? (
                 <div className="w-20 h-20 rounded-full bg-emerald-50 text-emerald-500 flex items-center justify-center">
                   <CheckCircle2 size={44} />
                 </div>
               ) : (
                 <div className="w-20 h-20 rounded-full bg-red-50 text-red-500 flex items-center justify-center">
                   <XCircle size={44} />
-          </div>
+                </div>
               )}
             </div>
 
             <h1 className="text-2xl font-bold text-slate-900 mb-2">
-              {isAccepted ? "Invitation Accepted" : "Invitation Declined"}
+              {isConfirmed ? "Invitation Confirmed" : "Invitation Declined"}
             </h1>
             <p className="text-sm text-slate-500 mb-6">
-              {isAccepted
+              {isConfirmed
                 ? `We've confirmed your spot${guestName ? `, ${guestName}` : ""}.`
                 : `We've recorded that you won't be able to attend${guestName ? `, ${guestName}` : ""}.`}
             </p>
@@ -120,10 +122,10 @@ const RsvpPage = () => {
               <button
                 type="button"
                 disabled={isSubmitting}
-                onClick={() => handleDecision("accepted")}
+                onClick={() => handleDecision("confirmed")}
                 className="w-full py-3.5 px-5 rounded-xl bg-[#6B4EFF] hover:bg-[#583DD9] text-white font-bold text-sm flex items-center justify-center gap-2 shadow-sm hover:shadow-md transition-all cursor-pointer disabled:opacity-60"
               >
-                {isSubmitting && selectedChoice === "accepted" ? (
+                {isSubmitting && selectedChoice === "confirmed" ? (
                   <Loader2 size={18} className="animate-spin" />
                 ) : (
                   <CheckCircle2 size={18} />
