@@ -30,7 +30,6 @@ from app.api.v1.services.events import (
     wizard_step3,
     wizard_step4,
     publish_event,
-    save_draft,
     create_event,
     update_event,
     cancel_event,
@@ -227,7 +226,8 @@ async def cancel(
     event_id: str,
     background_tasks: BackgroundTasks,
     payload: Optional[CancelEventRequest] = None,
-    db: AsyncSession = Depends(require_organizer),
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(require_organizer)
 ):
     reason = payload.reason if payload else None
     return await cancel_event(db, event_id, current_user.id, reason, background_tasks)

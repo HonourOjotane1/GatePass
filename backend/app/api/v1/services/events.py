@@ -197,26 +197,26 @@ async def _check_published_edit_rules(db: AsyncSession, event: Event, updates: d
 
 # ── Draft saving ───────────────────────────────────────────────────────
 
-async def save_draft(db: AsyncSession, event_id: str, organizer_id: str, data: dict) -> Event:
-    event = await _get_own_event(db, event_id, organizer_id)
+# async def save_draft(db: AsyncSession, event_id: str, organizer_id: str, data: dict) -> Event:
+#     event = await _get_own_event(db, event_id, organizer_id)
 
-    allowed_fields = [
-        "event_name", "description", "location", 
-        "start_date", "end_date", "start_time", "end_time",
-        "total_tickets", "ticket_price", "is_free", "visibility",
-        "venue_name", "address", "is_virtual", "virtual_link",
-        "event_type", "category", "cover_image_url",
-        "access_type", "ticket_name", "ticket_description"
+#     allowed_fields = [
+#         "event_name", "description", "location", 
+#         "start_date", "end_date", "start_time", "end_time",
+#         "total_tickets", "ticket_price", "is_free", "visibility",
+#         "venue_name", "address", "is_virtual", "virtual_link",
+#         "event_type", "category", "cover_image_url",
+#         "access_type", "ticket_name", "ticket_description"
 
-    ]
-    for field, value in data.items():
-        if field in allowed_fields and value is not None:
-            setattr(event, field, value)
+#     ]
+#     for field, value in data.items():
+#         if field in allowed_fields and value is not None:
+#             setattr(event, field, value)
 
-    event.updated_at = datetime.utcnow()
-    await db.commit()
-    await db.refresh(event)
-    return event
+#     event.updated_at = datetime.utcnow()
+#     await db.commit()
+#     await db.refresh(event)
+#     return event
 
 
 # ── Create event (direct, no wizard) ──────────────────────────────────
@@ -257,7 +257,7 @@ async def create_event(db: AsyncSession, organizer_id: str, data: EventCreate) -
         total_tickets=data.total_tickets,
         ticket_price=data.ticket_price,
         is_free=data.is_free,
-        visibility=data.visibility,
+        # visibility=data.visibility,
         wizard_step=4,  # created in one shot so mark as complete
         status=EventStatus.draft
     )

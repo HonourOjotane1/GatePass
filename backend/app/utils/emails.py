@@ -1,8 +1,11 @@
+import logging
 import smtplib
 from email.mime.text import MIMEText
 import os
 import requests
 from dotenv import load_dotenv
+
+logger = logging.getLogger(__name__)
 
 load_dotenv()
 
@@ -27,6 +30,32 @@ def _send_email(to: str, subject: str, body: str):
     if not response.ok:
          # Brevo's error body says exactly what's wrong (unverified sender, bad key, etc.)
         raise RuntimeError(f"Brevo error: {response.status_code} - {response.text}")
+
+def send_safely(fn, *args):
+    """Run an email function in the background and log failures instead of losing them."""
+    try:
+        fn(*args)
+    except Exception:
+        logger.exception("Email send failed: %s", fn.__name__)
+
+
+def send_verification_email(email: str, first_name: str, token: str):
+    backend = os.getenv("BACKEND_URL", "").rstrip("/")
+    link = f"{backend}/auth/verify-email?token={token}"
+    _send_email(
+        to=email,
+        subject="Verify your GatePass account",
+        body=f"Hi {first_name or 'there'},\n\nConfirm your email to activate your account:\n\n{link}\n\nThis link expires in 24 hours.\n\nThe GatePass Team",
+    )
+
+def send_password_reset_email(email: str, token: str):
+    frontend = os.getenv("FRONTEND_URL", "").rstrip("/")
+    link = f"{frontend}/reset-password?token={token}"
+    _send_email(
+        to=email,
+        subject="Reset your GatePass password",
+        body=f"We received a request to reset your password:\n\n{link}\n\nThis link expires in 30 minutes. If you didn't ask for this, ignore this email.",
+    )
 
 # def _send_email(to: str, subject: str, body: str):
 #     """Shared SMTP sender used by all email functions."""

@@ -1,11 +1,12 @@
-from fastapi import APIRouter, Depends, HTTPException, Request, Response, status
+from fastapi import APIRouter, Depends, HTTPException, Request, Response, status, BackgroundTasks
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.future import select
 from app.api.v1.services.user import login_user, logout_user, complete_onboarding, get_users, register
 from app.api.v1.schemas.auth import LoginRequest, LoginResponse, LogoutResponse, OnBoardingComplete
 from app.api.v1.schemas.user import UserBaseCreate
 from app.api.v1.models.user import User
-from app.core.security import get_current_user
+from app.core.security import get_current_user, create_email_verification_token, set_auth_cookie 
+from app.utils.emails import send_safely, send_verification_email 
 from app.core.rate_limiting import check_rate_limit
 from app.core.security_checks import validate_email_format, validate_password_strength
 from app.db.database import get_db
@@ -22,10 +23,21 @@ async def list_users(db: AsyncSession = Depends(get_db)):
     return {"message": "successful!", "data": users}
 
 @user_router.post("/register")
-async def register_user(payload: UserBaseCreate, db: AsyncSession = Depends(get_db)):
+async def register_user(
+    payload: UserBaseCreate, background_tasks: BackgroundTasks,
+    db: AsyncSession = Depends(get_db),
+):
     validate_password_strength(payload.password)
     user = await register(db, payload)
-    return {"message": "Registration successful.", "user_id": user.id}
+    token = create_email_verification_token(user.email)
+    background_tasks.add_task(send_safely, send_verification_email, user.email, user.first_name, token)
+    return {"message": "Registration successful. Check your email to verify your account.", "user_id": user.id}
+
+# @user_router.post("/register")
+# async def register_user(payload: UserBaseCreate, db: AsyncSession = Depends(get_db)):
+#     validate_password_strength(payload.password)
+#     user = await register(db, payload)
+#     return {"message": "Registration successful.", "user_id": user.id}
 
 
 @user_router.post("/login", response_model=LoginResponse)
@@ -39,14 +51,15 @@ async def login(payload: LoginRequest, request: Request, response: Response, db:
 
     result = await login_user(db, payload.email, payload.password)
 
-    response.set_cookie(
-        key="access_token",
-        value= result["access_token"],
-        httponly=True,
-        secure=True,
-        samesite="none",
-        max_age=ACCESS_TOKEN_EXPIRE_MINUTES * 60, # can be 60 * 60 * 24 * 7 for 7 days
-    )
+    set_auth_cookie(response, result["access_token"])
+    # response.set_cookie(
+    #     key="access_token",
+    #     value= result["access_token"],
+    #     httponly=True,
+    #     secure=True,
+    #     samesite="none",
+    #     max_age=ACCESS_TOKEN_EXPIRE_MINUTES * 60, # can be 60 * 60 * 24 * 7 for 7 days
+    # )
     return result
 
 
@@ -87,6 +100,8 @@ async def get_me(current_user: User = Depends(get_current_user)):
 # DEV ONLY — remove before production
 @user_router.patch("/dev/verify/{email}")
 async def dev_verify_user(email: str, db: AsyncSession = Depends(get_db)):
+    if os.getenv("ENVIRONMENT") == "production":
+        raise HTTPException(status_code=404)
     result = await db.execute(select(User).where(User.email == email))
     user = result.scalar_one_or_none()
     if not user:

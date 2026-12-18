@@ -5,12 +5,13 @@ from datetime import datetime, timedelta, timezone
 import os
 from typing import Optional
 from dotenv import load_dotenv
-from fastapi import Depends, HTTPException, Request
+from fastapi import Depends, HTTPException, Request, Response
 from fastapi.security import HTTPBearer, HTTPAuthorizationCredentials, OAuth2PasswordBearer
 from starlette import status
 from jose import JWTError, jwt
 from sqlalchemy.ext.asyncio import AsyncSession
 from passlib.context import CryptContext
+import hashlib
 from sqlalchemy.future import select
 
 from app.api.v1.models.user import User
@@ -60,12 +61,12 @@ def create_email_verification_token(email: str) -> str:
             detail="Failed to create email verification token"
         )
 
-async def verify_email_token(token: str, db: AsyncSession) -> User:
-    payload = jwt.decode(token,SECRET_KEY, algorithms=[ALGORITHM])
-    email = payload.get("sub")
-    result = await db.execute(select(User).where(User.email == email))
-    user = result.scalar_one_or_none()
-    return user
+# async def verify_email_token(token: str, db: AsyncSession) -> User:
+#     payload = jwt.decode(token,SECRET_KEY, algorithms=[ALGORITHM])
+#     email = payload.get("sub")
+#     result = await db.execute(select(User).where(User.email == email))
+#     user = result.scalar_one_or_none()
+#     return user
 
 def hash_password(password: str) -> str:
     return pwd_context.hash(password[:72])
@@ -118,7 +119,34 @@ async def get_current_user(
         raise credentials_exception
     return user
 
+def password_fingerprint(hashed_password: Optional[str]) -> str:
+    """Ties a reset token to the current password so it dies after one use."""
+    return hashlib.sha256((hashed_password or "").encode()).hexdigest()[:16]
 
+def create_password_reset_token(email: str, hashed_password: Optional[str]) -> str:
+    payload = {
+        "sub": email,
+        "type": "password_reset",
+        "pwd": password_fingerprint(hashed_password),
+        "exp": datetime.now(timezone.utc) + timedelta(minutes=30),
+    }
+    return jwt.encode(payload, SECRET_KEY, algorithm=ALGORITHM)
+
+def decode_typed_token(token: str, expected_type: str) -> Optional[dict]:
+    try:
+        payload = jwt.decode(token, SECRET_KEY, algorithms=[ALGORITHM])
+    except JWTError:
+        return None
+    if payload.get("type") != expected_type or not payload.get("sub"):
+        return None
+    return payload
+
+
+def set_auth_cookie(response: Response, token: str):
+    response.set_cookie(
+        key="access_token", value=token, httponly=True, secure=True,
+        samesite="none", max_age=ACCESS_TOKEN_EXPIRE_MINUTES * 60,
+    )
 
 def get_current_verified_user(current_user: User = Depends(get_current_user)) -> User:
     if not current_user.is_verified:

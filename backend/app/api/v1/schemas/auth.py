@@ -48,8 +48,18 @@ class OnBoardingComplete(BaseModel):
     last_name: str
     phone_number: Optional[str] = None
     password: Optional[str] = None # optional - not needed for magiclink
-    role: UserRole = UserRole.organizer
+    # role: UserRole = UserRole.organizer
 
 class TokenData(BaseModel):
     email: Optional[str] = None
     role: Optional[UserRole] = None
+
+class ResendVerificationRequest(BaseModel):
+    email: EmailStr
+
+class ForgotPasswordRequest(BaseModel):
+    email: EmailStr
+
+class ResetPasswordRequest(BaseModel):
+    token: str
+    new_password: str

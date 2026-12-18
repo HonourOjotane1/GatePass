@@ -11,7 +11,10 @@ RATE_LIMIT_RULES = {
     "magic_link_request": {"max": 3, "window_minutes": 10},
     "otp_verify":         {"max": 5, "window_minutes": 10},
     "magic_link_verify":  {"max": 5, "window_minutes": 10},
-    "login":              {"max": 5, "window_minutes": 15} 
+    "login":              {"max": 5, "window_minutes": 15},
+    "resend_verification":    {"max": 3, "window_minutes": 10},
+    "password_reset_request": {"max": 3, "window_minutes": 10},
+    "password_reset":         {"max": 5, "window_minutes": 10},
 }
 
 BLOCK_DURATION_MINUTES = 30
