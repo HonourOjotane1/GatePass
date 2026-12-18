@@ -3,14 +3,25 @@ from fastapi.responses import RedirectResponse
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.future import select
 from app.api.v1.models.user import User
-from app.api.v1.schemas.auth import (MagicLinkRequest, MagicLinkVerify, OTPRequest, OTPVerify, LoginResponse, ResendVerificationRequest, ForgotPasswordRequest, ResetPasswordRequest,)
-from app.api.v1.services.auth import create_magic_link, verify_magic_token, create_otp, verify_otp
+from app.api.v1.schemas.auth import (
+    MagicLinkRequest, MagicLinkVerify, OTPRequest, OTPVerify, LoginResponse, 
+    ResendVerificationRequest, ForgotPasswordRequest, ResetPasswordRequest,
+)
+from app.api.v1.services.auth import (create_magic_link, verify_magic_token, create_otp, 
+    verify_otp,
+)
 from app.api.v1.services.user import login_user_by_id, verify_email, reset_password
-from app.utils.emails import (send_magic_link, send_otp, send_safely, send_verification_email, send_password_reset_email,)
+from app.utils.emails import (
+    send_magic_link, send_otp, send_safely, send_verification_email, send_password_reset_email,
+)
 from app.db.database import get_db
 from app.core.rate_limiting import check_rate_limit
-from app.core.security (import create_email_verification_token, create_password_reset_token, set_auth_cookie,)
-from app.core.security_checks import (validate_email_format, validate_otp_format, validate_token_format, validate_password_strength,)
+from app.core.security import (create_email_verification_token, create_password_reset_token, 
+    set_auth_cookie,
+)
+from app.core.security_checks import (validate_email_format, validate_otp_format, 
+    validate_token_format, validate_password_strength,
+)
 import logging
 import os
 
